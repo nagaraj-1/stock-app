@@ -100,7 +100,8 @@ function App() {
   const [targetPercentage, setTargetPercentage] = useState('')
   const [savedTargetPercentage, setSavedTargetPercentage] = useState('')
   const [investmentValue, setInvestmentValue] = useState('')
-  const [settingsDraft, setSettingsDraft] = useState({ percentage: '', investment: '' })
+  const [run18Percent, setRun18Percent] = useState(true)
+  const [settingsDraft, setSettingsDraft] = useState({ percentage: '', investment: '', run18Percent: true })
   const [isSettingsOpen, setIsSettingsOpen] = useState(false)
   const [settingsLoading, setSettingsLoading] = useState(true)
   const [settingsSaving, setSettingsSaving] = useState(false)
@@ -251,10 +252,12 @@ function App() {
         const nextSettings = {
           percentage: String(percentage),
           investment: String(investment),
+          run18Percent: payload['RUN-18-PERCENT'] !== false,
         }
         setTargetPercentage(nextSettings.percentage)
         setSavedTargetPercentage(nextSettings.percentage)
         setInvestmentValue(nextSettings.investment)
+        setRun18Percent(nextSettings.run18Percent)
         setSettingsDraft(nextSettings)
         setAiMode(payload['AI-MODE'] === 'ON' ? 'ON' : 'OFF')
         setSettingsError('')
@@ -303,7 +306,7 @@ function App() {
   }, [refreshKey])
 
   function openSettings() {
-    setSettingsDraft({ percentage: targetPercentage, investment: investmentValue })
+    setSettingsDraft({ percentage: targetPercentage, investment: investmentValue, run18Percent })
     setIsSettingsOpen(true)
   }
 
@@ -341,7 +344,7 @@ function App() {
     setSettingsSaving(true)
     setSettingsError('')
     try {
-      const response = await fetch(saveInvestmentUrl(investment, percentage), {
+      const response = await fetch(saveInvestmentUrl(investment, percentage, settingsDraft.run18Percent), {
         method: 'POST',
       })
       if (!response.ok) throw new Error(`API returned ${response.status}`)
@@ -355,6 +358,7 @@ function App() {
       setTargetPercentage(nextSettings.percentage)
       setSavedTargetPercentage(nextSettings.percentage)
       setInvestmentValue(nextSettings.investment)
+      setRun18Percent(payload['RUN-18-PERCENT'] !== false)
       setIsSettingsOpen(false)
     } catch (error) {
       setSettingsError(`Could not save settings: ${error.message}`)
@@ -1041,6 +1045,14 @@ function App() {
                 />
               </label>
               <p className="settings-help">Investment estimates whole-share quantity for new orders.</p>
+              <label className="settings-toggle">
+                <input
+                  type="checkbox"
+                  checked={settingsDraft.run18Percent}
+                  onChange={(event) => setSettingsDraft((current) => ({ ...current, run18Percent: event.target.checked }))}
+                />
+                Run 18% follow-up after a completed sell
+              </label>
               {settingsError && <p className="settings-error" role="alert">{settingsError}</p>}
               <button className="settings-save" type="submit" disabled={settingsLoading || settingsSaving}>
                 {settingsSaving ? 'Saving…' : 'Save settings'}

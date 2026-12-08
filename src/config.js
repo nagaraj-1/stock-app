@@ -64,10 +64,11 @@ export function loadInvestmentUrl() {
   return endpoint('load-investment').toString()
 }
 
-export function saveInvestmentUrl(investment, targetPercentage) {
+export function saveInvestmentUrl(investment, targetPercentage, run18Percent) {
   const url = endpoint('save-investment')
   url.searchParams.set('investment', String(investment))
   url.searchParams.set('targetPercentage', String(targetPercentage))
+  url.searchParams.set('run18Percent', String(run18Percent))
   return url.toString()
 }
 

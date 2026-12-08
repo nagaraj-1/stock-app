@@ -144,6 +144,7 @@
 .settings-heading h2 { margin: 0; color: #24334b; font-size: 16px; }
 .settings-close { width: 30px; height: 30px; border: 0; border-radius: 7px; color: #7a879b; background: #f3f6fb; font-size: 22px; cursor: pointer; }
 .settings-dialog form { display: grid; gap: 12px; }
+.settings-toggle { display: flex; align-items: center; gap: 8px; color: #34435b; font-size: 11px; font-weight: 650; }
 .live-stock-actions { display: flex; gap: 6px; }
 .skipped-stock-dialog { max-width: calc(100% - 32px); }
 .skipped-stock-dialog::backdrop { background: rgba(17, 29, 51, .4); }
