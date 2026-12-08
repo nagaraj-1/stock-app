@@ -23,6 +23,12 @@ export function addSkipStockUrl(symbol) {
   return url.toString()
 }
 
+export function skippedStocksUrl(symbol) {
+  const url = endpoint('skip-stocks')
+  if (symbol) url.searchParams.set('symbol', symbol)
+  return url.toString()
+}
+
 export function ordersUrl() {
   return endpoint('kite/orders').toString()
 }

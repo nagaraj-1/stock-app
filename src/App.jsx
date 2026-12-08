@@ -11,6 +11,7 @@ import {
   priceAtPercentUrl,
   saveInvestmentUrl,
   sellUrl,
+  skippedStocksUrl,
   stopTrackUrl,
   stocksUrl,
 } from './config'
@@ -84,7 +85,7 @@ function stockPriceNumber(stock) {
 }
 
 function displayPercentage(stock) {
-  const value = Number(stock.percentage)
+  const value = Number(stock.change_percentage ?? stock.percentage)
   return Number.isFinite(value) ? `${value}%` : '—'
 }
 
@@ -132,6 +133,10 @@ function App() {
   const [skippedStocks, setSkippedStocks] = useState([])
   const [skipPending, setSkipPending] = useState(null)
   const [skipError, setSkipError] = useState('')
+  const skippedDialog = useRef(null)
+  const [skipsLoading, setSkipsLoading] = useState(false)
+  const [restorePending, setRestorePending] = useState(null)
+  const [restoreError, setRestoreError] = useState('')
   const [stocksStatus, setStocksStatus] = useState('loading')
   const [stocksUpdatedAt, setStocksUpdatedAt] = useState('')
   const [isRefreshing, setIsRefreshing] = useState(true)
@@ -266,35 +271,34 @@ function App() {
 
   useEffect(() => {
     let active = true
-    let controller
+    let refreshTimer
+    const controller = new AbortController()
 
     async function loadStocks() {
-      controller?.abort()
-      controller = new AbortController()
       setIsRefreshing(true)
       try {
-        const response = await fetch(stocksUrl(), { signal: controller.signal })
-        if (!response.ok) throw new Error(`API returned ${response.status}`)
-        const payload = await response.json()
+        const payload = await apiPayload(await fetch(stocksUrl(), { signal: controller.signal }))
         if (!active) return
         setStocks(extractStocks(payload))
         setStocksUpdatedAt(new Date().toLocaleTimeString())
         setStocksStatus('ready')
-        setIsRefreshing(false)
       } catch (error) {
         if (active && error.name !== 'AbortError') {
           setStocksStatus(error.message)
+        }
+      } finally {
+        if (active) {
           setIsRefreshing(false)
+          refreshTimer = window.setTimeout(loadStocks, 15000)
         }
       }
     }
 
     loadStocks()
-    const interval = window.setInterval(loadStocks, 15000)
     return () => {
       active = false
-      window.clearInterval(interval)
-      controller?.abort()
+      window.clearTimeout(refreshTimer)
+      controller.abort()
     }
   }, [refreshKey])
 
@@ -511,6 +515,35 @@ function App() {
     }
   }
 
+  async function openSkippedStocks() {
+    skippedDialog.current.showModal()
+    setSkipsLoading(true)
+    setRestoreError('')
+    try {
+      const payload = await apiPayload(await fetch(skippedStocksUrl()))
+      if (!Array.isArray(payload?.data)) throw new Error('Invalid skip list')
+      setSkippedStocks(payload.data)
+    } catch (error) {
+      setRestoreError(`Could not load skipped stocks: ${error.message}`)
+    } finally {
+      setSkipsLoading(false)
+    }
+  }
+
+  async function restoreStock(stockKey) {
+    setRestorePending(stockKey)
+    setRestoreError('')
+    try {
+      const payload = await apiPayload(await fetch(skippedStocksUrl(stockKey), { method: 'DELETE' }))
+      if (!Array.isArray(payload?.data)) throw new Error('API did not confirm the restore')
+      setSkippedStocks(payload.data)
+    } catch (error) {
+      setRestoreError(`Could not restore ${stockKey}: ${error.message}`)
+    } finally {
+      setRestorePending(null)
+    }
+  }
+
   async function cancelOrder(orderId) {
     if (!orderId || orderActionInFlight.current) return
     orderActionInFlight.current = true
@@ -722,14 +755,25 @@ function App() {
             <section className="data-panel stock-panel" aria-labelledby="live-stock-title">
               <div className="panel-heading">
                 <h2 id="live-stock-title">Live Stock</h2>
-                <button
-                  className="refresh-button"
-                  type="button"
-                  onClick={() => setRefreshKey((current) => current + 1)}
-                  disabled={isRefreshing}
-                >
-                  {isRefreshing ? 'Refreshing…' : '↻ Refresh'}
-                </button>
+                <div className="live-stock-actions">
+                  <button
+                    className="refresh-button"
+                    type="button"
+                    aria-haspopup="dialog"
+                    onClick={openSkippedStocks}
+                    disabled={skipPending !== null || skipsLoading || restorePending !== null}
+                  >
+                    Skipped stocks
+                  </button>
+                  <button
+                    className="refresh-button"
+                    type="button"
+                    onClick={() => setRefreshKey((current) => current + 1)}
+                    disabled={isRefreshing}
+                  >
+                    {isRefreshing ? 'Refreshing…' : '↻ Refresh'}
+                  </button>
+                </div>
               </div>
               {visibleStocks.length > 0 ? (
                 <>
@@ -782,7 +826,7 @@ function App() {
               {skipError && <p className="panel-footnote panel-error" role="alert">{skipError}</p>}
               <p className={stocksStatus === 'ready' ? 'panel-footnote' : 'panel-footnote panel-error'}>
                 {stocksStatus === 'ready'
-                  ? `Updated ${stocksUpdatedAt} · refreshes every 15 seconds · Execute uses saved target %`
+                  ? `Checked ${stocksUpdatedAt} · Execute uses saved target %`
                   : stocksStatus === 'loading'
                     ? 'Connecting to stocks API…'
                     : `Stock API error: ${stocksStatus}`}
@@ -934,6 +978,33 @@ function App() {
           </section>
         </div>
       </section>
+      <dialog ref={skippedDialog} className="settings-dialog skipped-stock-dialog" aria-labelledby="skipped-stocks-title">
+        <div className="settings-heading">
+          <h2 id="skipped-stocks-title">Skipped stocks</h2>
+          <button type="button" className="settings-close" onClick={() => skippedDialog.current.close()} aria-label="Close skipped stocks">×</button>
+        </div>
+        {skipsLoading ? (
+          <p className="panel-empty" role="status">Loading skipped stocks…</p>
+        ) : skippedStocks.length > 0 ? (
+          <ul className="skipped-stock-list">
+            {skippedStocks.map((stockKey) => (
+              <li key={stockKey}>
+                <strong>{stockKey}</strong>
+                <button
+                  className="refresh-button"
+                  type="button"
+                  disabled={restorePending !== null}
+                  onClick={() => restoreStock(stockKey)}
+                  aria-label={`Restore ${stockKey}`}
+                >
+                  {restorePending === stockKey ? 'Restoring…' : 'Restore'}
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : !restoreError && <p className="panel-empty">No skipped stocks.</p>}
+        {restoreError && <p className="settings-error" role="alert">{restoreError}</p>}
+      </dialog>
       {isSettingsOpen && (
         <div className="settings-backdrop" onMouseDown={(event) => {
           if (event.target === event.currentTarget) setIsSettingsOpen(false)
